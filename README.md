@@ -6,8 +6,8 @@ DSH 左侧栏「后台任务」面板：管理需要后台运行的本地服务�
 
 - 左侧栏入口（`sidebar.panellist`，order 20，位于「自动化任务」之后），图标右下角 6px 状态点：绿=运行中、蓝=启动中、红=异常/端口冲突、灰=未运行。
 - 主面板（root `main` keyed slot，key `dsh-quick-tasks`）：任务卡片 + 状态徽标 + 端口/PID/运行时长 + AI Key 配置状态 + 启动/停止/重启/打开页面/查看日志/复制日志路径/删除。
-- 删除任务：卡片操作区末尾的红色「删除」按钮。防误触用两步确认——第一次点击按钮变成实心红底的「确认删除？」，8 秒内再点一次才真正执行（期间可点别的按钮或等超时取消）。删除会做三件事：停掉该服务进程、把任务从插件 `cordis.patch.yml` 的 `config.tasks` 里整块删掉、清掉 `state.json` 里的 PID 记录；改配置前会自动备份到 `~/.dsh/dsh-quick-tasks/backups/cordis.patch.<时间戳>.yml`。
-- 「通过对话添加服务」入口（面板头部按钮）：点击后调 `ctx.uiWorkspace.startSession(undefined, { prompt, whenDraftExists: "append" })` 新建/复用空白会话，把「需求占位 + 自动附加的插件维护说明」预填进草稿；用户把需求写进占位处后发送，最终消息 = 需求 + 维护说明。说明覆盖插件结构、`config.tasks` 字段、热重载与 API 验证步骤、失败排查、完成后的 README 更新要求，让新会话里的 agent 能独立完成接入。DSH 没有“发送后改写消息”的钩子，这是官方同款做法（同「创建你的插件」入口）。
+- 删除任务：卡片操作区末尾的红色「删除」按钮。防误触用两步确认——第一次点击按钮变成实心红底的「确认删除？」，8 秒内再点一次才真正执行（期间可点别的按钮或等超时取消）。删除会做三件事：停掉该服务进程、把任务从**机器本地任务清单** `~/.dsh/dsh-quick-tasks/tasks.json` 里整项删掉、清掉 `state.json` 里的 PID 记录；改清单前会自动备份到 `~/.dsh/dsh-quick-tasks/backups/tasks.json.<时间戳>.bak`。若任务是用 DSH 配置（`config.tasks`）定义的，则退回编辑对应的 `cordis.patch.yml`（备份为 `cordis.patch.<时间戳>.yml`）。
+- 「通过对话添加服务」入口（面板头部按钮）：点击后调 `ctx.uiWorkspace.startSession(undefined, { prompt, whenDraftExists: "append" })` 新建/复用空白会话，把「需求占位 + 自动附加的插件维护说明」预填进草稿；用户把需求写进占位处后发送，最终消息 = 需求 + 维护说明。说明覆盖插件结构、任务清单字段与写法（写到 `~/.dsh/dsh-quick-tasks/tasks.json`）、生效方式与 API 验证步骤、失败排查、交付要求，让新会话里的 agent 能独立完成接入。DSH 没有“发送后改写消息”的钩子，这是官方同款做法（同「创建你的插件」入口）。
 - 宿主半侧（Cordis 插件，`inject: ["webServer"]`）：
   - `GET  /api/dsh-quick-tasks/state` 状态快照
   - `GET  /api/dsh-quick-tasks/logs?taskId=<任务id>&tail=200` 日志尾部
@@ -22,11 +22,11 @@ DSH 左侧栏「后台任务」面板：管理需要后台运行的本地服务�
 ```
 dsh-quick-tasks/
 ├── package.json          # dsh.bundle.patch + dsh.client 声明
-├── cordis.patch.yml      # 插入插件行 + 任务清单配置
+├── cordis.patch.yml      # 插入插件行（config.tasks 保持为空，插件包不带机器专属配置）
 ├── lib/
 │   ├── index.js          # 宿主半侧：WebServer 路由 + 任务管理
-│   ├── task-manager.js   # 进程启停 / 状态 / 日志 / 状态文件 / 删除任务
-│   ├── patch-file.js     # cordis.patch.yml 行级编辑器（删除 config.tasks 里的某个任务项）
+│   ├── task-manager.js   # 进程启停 / 状态 / 日志 / 状态文件 / 任务清单读写
+│   ├── patch-file.js     # 回退路径：cordis.patch.yml 行级编辑器（删除 config.tasks 里的某个任务项）
 │   └── client.js         # 浏览器半侧：__ModuleLoader__ CJS 工厂 + 面板与侧栏图标
 └── LICENSE
 ```
@@ -46,29 +46,58 @@ DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
 
 ## 配置任务
 
-任务清单写在插件 `cordis.patch.yml` 的 `config.tasks` 里，字段：
+**任务清单写在机器本地文件里**（不在插件包里）：
+
+```
+~/.dsh/dsh-quick-tasks/tasks.json
+```
+
+它是一个 JSON 数组，每个对象描述一个服务：
+
+```json
+[
+  {
+    "id": "my-service",
+    "label": "我的服务",
+    "description": "一句话说明",
+    "mode": "attached",
+    "cwd": "/absolute/path/to/service",
+    "node": "/opt/homebrew/bin/node",
+    "argv": ["node_modules/.bin/next", "dev", "--port", "3200"],
+    "port": 3200,
+    "url": "http://127.0.0.1:3200",
+    "healthPath": "/health",
+    "readyTimeoutMs": 120000,
+    "stopTimeoutMs": 5000
+  }
+]
+```
 
 | 字段 | 说明 |
 | --- | --- |
 | `id` | 唯一 id，面板与 API 都用它 |
 | `label` / `description` | 展示文案 |
 | `mode` | `attached`（默认，随 DSH 退出）或 `detached`（退出时保留） |
-| `cwd` | 工作目录 |
+| `cwd` | 工作目录（绝对路径，`~` 会展开） |
 | `node` | Node 绝对路径（默认 `/opt/homebrew/bin/node`） |
-| `argv` | 启动参数，第一项相对 `cwd` 解析，其余原样传给 Node |
-| `port` / `url` | 端口与访问地址 |
+| `argv` | 启动参数，第一项相对 `cwd` 解析，其余原样传给 Node；必填 |
+| `port` / `url` | 端口与访问地址；`port` 必填 |
 | `healthPath` | 健康检查路径（GET，2xx 视为就绪，返回 JSON 可展示 AI 配置） |
 | `readyTimeoutMs` / `stopTimeoutMs` | 就绪等待 / 停止超时 |
-| `logPath` | 日志文件路径 |
+| `logPath` | 日志文件路径（默认 `~/.dsh/dsh-quick-tasks/logs/<id>.log`） |
 
-改完由 dsh-hmr 热重载配置树，一般不需要重启。
+插件每 4 秒读一次清单文件：**写完保存即可生效，不需要重启 DSH，也不需要热重载**；面板底部会显示当前清单路径。
 
-> 仓库里自带的 `cordis.patch.yml` 是作者本机的实例配置。装到别的机器后，请把 `config.tasks` 改写成你自己的服务，或改成 `tasks: []`（面板会显示空态，不影响插件其它功能）。
+也可以用 DSH 配置下发任务：在 profile 或插件的 `cordis.patch.yml` 里写 `config.tasks`（同样的字段）。两处都有同 id 时，以本地清单为准。
+
+> 插件包里自带的 `cordis.patch.yml` 只有 `tasks: []` —— 插件不携带任何机器专属配置，装到别的机器直接可用：写自己的 `tasks.json` 即可。
+>
+> 清单文件位置可用环境变量 `DSH_QUICK_TASKS_TASKS_FILE` 覆盖（测试用）。
 
 ## 验证（装好后直接调接口）
 
 ```bash
-BASE=http://127.0.0.1:51419   # 端口以你实际的 DSH 实例为准
+BASE=http://127.0.0.1:<DSH 端口>   # 端口以你实际的 DSH 实例为准
 
 curl -s $BASE/api/dsh-quick-tasks/state
 
@@ -101,7 +130,7 @@ curl -s -X POST $BASE/api/dsh-quick-tasks/stop \
 ## 已知限制
 
 - 目前只完整验证过单个任务的场景；多任务渲染已按列表写，未做完整实测。
-- 删除功能改的是插件自带的 `cordis.patch.yml`（`dsh.bundle.patch` 指向的文件）。若把任务写在别处（例如 profile 自己的 patch 文件），删除会提示 `patch-edit-failed`，需要手动改配置。
+- 删除功能改的是任务**实际所在的清单文件**：本地清单 `~/.dsh/dsh-quick-tasks/tasks.json` 优先；用 DSH 配置（`config.tasks`）定义的任务，退回改插件自带的 `cordis.patch.yml`；两处都找不到时提示 `patch-edit-failed`，需要手动改配置。
 - 侧栏 pin / 选中状态是 DSH 内存态，插件重载后会重置。
 - 宿主被 SIGKILL 且从未重启时，服务会作为孤儿存活（下次启动 DSH 时自动接管）。
 - `process.on("exit")` 只覆盖正常退出路径；DSH 的 SIGTERM/SIGINT 关停走的是宿主优雅退出，已实测进程树被清理。
