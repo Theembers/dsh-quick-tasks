@@ -1,6 +1,6 @@
 {
   "name": "dsh-quick-tasks",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH 左侧栏「后台任务」入口：管理需要后台运行的本地服务，支持一键启动/停止/重启与状态查看，DSH 退出时同步停止",
   "type": "module",
   "main": "lib/index.js",
@@ -31,7 +31,7 @@
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
-    "dsh": ">=0.2.0-rc.1 <0.3.0-0"
+    "dsh": ">=0.3.0-rc.2 <0.4.0-0"
   },
   "keywords": [
     "dsh-plugin",
